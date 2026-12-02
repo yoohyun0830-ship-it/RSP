@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+backend/models/*.onnx
+backend/models/*.onnx.data
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local

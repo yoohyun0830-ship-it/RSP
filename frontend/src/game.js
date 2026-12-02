@@ -16,7 +16,7 @@ export function outcome(player, computer) {
 export function recognitionError(data, threshold) {
   if (!data.detected) return '손을 화면 중앙에 놓고 다시 시도하세요.'
   if (!Number.isFinite(data.confidence) || data.confidence < threshold) return '신뢰도가 낮습니다. 손을 밝은 곳에서 다시 보여주세요.'
-  if (!Object.hasOwn(gestures, data.gesture)) return '지원하지 않는 손동작입니다. 가위, 바위, 보 중 하나를 보여주세요.'
+  if (!Object.hasOwn(gestures, data.gesture)) return '손동작을 판별하지 못했습니다. 손바닥을 카메라 쪽으로 향하게 하고 다시 시도하세요.'
   return ''
 }
 

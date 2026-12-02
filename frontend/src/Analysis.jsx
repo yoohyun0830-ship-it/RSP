@@ -10,7 +10,7 @@ export default function Analysis({ scan, status, fingerLabels }) {
   return <section className="panel analysis">
     <div className="section-title"><h2>AI 분석</h2><span className="tag">{scan?.mock ? 'MOCK 데이터' : status}</span></div>
     <dl className="readouts">
-      <div><dt>인식된 동작</dt><dd>{gestures[data?.gesture]?.label ?? data?.gesture ?? '—'}</dd></div>
+      <div><dt>인식된 동작</dt><dd>{data?.gesture === 'unknown' ? '판별 불가' : (gestures[data?.gesture]?.label ?? data?.gesture ?? '—')}</dd></div>
       <div><dt>손 인식 여부</dt><dd>{data ? (data.detected ? '탐지됨' : '미탐지') : '—'}</dd></div>
       <div><dt>예측 신뢰도</dt><dd>{confidence === null ? '—' : confidence + '%'}<progress max="100" value={confidence ?? 0} aria-label="예측 신뢰도" /></dd></div>
       <div><dt>추론 시간</dt><dd>{Number.isFinite(data?.inference_ms) ? data.inference_ms.toFixed(2) + ' ms' : '—'}</dd></div>

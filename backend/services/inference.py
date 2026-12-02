@@ -6,7 +6,17 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from ..config import GESTURE_MAP, GESTURES
+from back.handpoint import classify_gesture
+from ..config import DETECTION_THRESHOLD, FINGER_LABELS, GESTURE_MAP, GESTURES, KEYPOINT_THRESHOLD
+
+
+HAND_KEYPOINTS = (
+    "wrist", "thumb_cmc", "thumb_mcp", "thumb_ip", "thumb_tip",
+    "index_mcp", "index_pip", "index_dip", "index_tip",
+    "middle_mcp", "middle_pip", "middle_dip", "middle_tip",
+    "ring_mcp", "ring_pip", "ring_dip", "ring_tip",
+    "pinky_mcp", "pinky_pip", "pinky_dip", "pinky_tip",
+)
 
 
 def prediction(gesture=None, fingers=(), confidence=0, keypoints=(), bbox=(), ms=0):
@@ -53,6 +63,15 @@ class HandModel:
         if not self.names or set(self.names) != set(range(len(self.names))):
             raise ValueError("Expected contiguous model class indices starting at zero")
         self.point_count, self.point_dims = ast.literal_eval(meta["kpt_shape"])
+        keypoint_names = ast.literal_eval(meta.get("kpt_names", "{}"))
+        self.keypoint_names = keypoint_names.get(0, []) if isinstance(keypoint_names, dict) else []
+        self.uses_hand_classifier = (
+            self.names == {0: "hand"}
+            and self.point_count == len(HAND_KEYPOINTS)
+            and tuple(self.keypoint_names) == HAND_KEYPOINTS
+        )
+        if self.names == {0: "hand"} and not self.uses_hand_classifier:
+            raise ValueError("Hand pose model must declare the supported 21-joint order")
         self.channels = 4 + len(self.names) + self.point_count * self.point_dims
         self.input, self.output = inputs[0], outputs[0]
         shape = self.input.shape
@@ -68,10 +87,14 @@ class HandModel:
 
     def info(self):
         return {
+            "task": "pose",
             "inputs": [{"name": self.input.name, "shape": self.input.shape, "type": self.input.type}],
             "outputs": [{"name": self.output.name, "shape": self.output.shape, "type": self.output.type}],
             "classes": self.names,
             "keypoint_shape": [self.point_count, self.point_dims],
+            "keypoint_names": self.keypoint_names,
+            **({"finger_labels": FINGER_LABELS, "keypoint_confidence_threshold": KEYPOINT_THRESHOLD}
+               if self.uses_hand_classifier else {}),
         }
 
     def predict(self, image):
@@ -96,7 +119,7 @@ class HandModel:
             raise ValueError("Non-finite pose model output")
         candidate, cls = np.unravel_index(scores.argmax(), scores.shape)
         confidence = scores[candidate, cls]
-        if confidence < 0.01:
+        if confidence < DETECTION_THRESHOLD:
             return prediction(ms=ms)
         if confidence > 1:
             raise ValueError("Expected pose class probabilities between zero and one")
@@ -110,6 +133,14 @@ class HandModel:
         x, y, w, h = row[:4]
         bbox = restore(x - w / 2, y - h / 2) + restore(x + w / 2, y + h / 2)
         points = row[4 + len(self.names):].reshape(self.point_count, self.point_dims)
+        if self.uses_hand_classifier:
+            keypoints = [restore(*point[:2]) for point in points]
+            gesture, fingers = "unknown", []
+            if self.point_dims == 2 or (points[:, 2] >= KEYPOINT_THRESHOLD).all():
+                gesture, fingers = classify_gesture(keypoints)
+            return prediction(gesture, fingers=fingers, confidence=confidence,
+                              keypoints=keypoints, bbox=bbox, ms=ms)
+
         keypoints = [restore(*point[:2]) + point[2:].tolist() for point in points]
         label = str(self.names[cls])
         aliases = {"가위": "scissors", "바위": "rock", "보": "paper"}

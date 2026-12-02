@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from backend.services.inference import HandModel
+from backend.services.inference import HAND_KEYPOINTS, HandModel
 
 
 class InferenceTests(unittest.TestCase):
@@ -39,4 +39,37 @@ class InferenceTests(unittest.TestCase):
         with patch("backend.services.inference.ort.InferenceSession", return_value=session):
             with self.assertRaisesRegex(ValueError, "pose export"):
                 HandModel("detect.onnx")
+
+    def test_single_hand_class_uses_joint_classifier_and_checks_visibility(self):
+        session = Mock()
+        session.get_inputs.return_value = [
+            SimpleNamespace(name="images", shape=[1, 3, 640, 640], type="tensor(float)"),
+        ]
+        session.get_outputs.return_value = [
+            SimpleNamespace(name="output0", shape=[1, 68, 1], type="tensor(float)"),
+        ]
+        session.get_modelmeta.return_value.custom_metadata_map = {
+            "task": "pose", "names": "{0: 'hand'}", "kpt_shape": "[21, 3]",
+            "kpt_names": repr({0: list(HAND_KEYPOINTS)}),
+        }
+        raw = np.array([320, 320, 320, 160, .9] + [320, 320, .9] * 21, dtype=np.float32)
+        session.run.return_value = [raw.reshape(1, 68, 1)]
+        with patch("backend.services.inference.ort.InferenceSession", return_value=session):
+            model = HandModel("fixture.onnx")
+        image = np.zeros((240, 480, 3), np.uint8)
+        with patch("backend.services.inference.classify_gesture", return_value=("scissors", [0, 1, 1, 0, 0])) as classify:
+            result = model.predict(image)
+            self.assertEqual(result["gesture"], "scissors")
+            self.assertEqual(result["finger_count"], 2)
+            self.assertEqual(result["keypoints"], [[240, 120]] * 21)
+            np.testing.assert_allclose(result["bbox"], [120, 60, 360, 180])
+            classify.assert_called_once_with(result["keypoints"])
+            raw[7] = .49
+            result = model.predict(image)
+            self.assertTrue(result["detected"])
+            self.assertEqual(result["gesture"], "unknown")
+            self.assertEqual(result["fingers"], [])
+            self.assertEqual(classify.call_count, 1)
+            raw[4] = .1
+            self.assertFalse(model.predict(image)["detected"])
 

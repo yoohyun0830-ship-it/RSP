@@ -1,16 +1,12 @@
 import axios from 'axios'
 
-const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api', timeout: 15000 })
-export const modelInfo = signal => api.get('/model/info', { signal }).then(response => response.data)
+const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/', timeout: 15000 })
+export const modelInfo = signal => api.get('/api/model/info', { signal }).then(response => response.data)
 
-export function predict(file, options, signal) {
+export function predict(file, signal) {
   const form = new FormData()
-  if (file) form.append('file', file, file.name || 'webcam.jpg')
-  if (options.mock) {
-    form.append('mock', 'true')
-    form.append('mock_gesture', options.move)
-  }
-  return api.post('/predict', form, { signal }).then(response => response.data)
+  form.append('file', file, file.name || 'webcam.jpg')
+  return api.post('/api/gesture', form, { signal }).then(response => response.data)
 }
 
 export function requestError(error) {

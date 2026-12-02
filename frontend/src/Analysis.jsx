@@ -8,7 +8,7 @@ export default function Analysis({ scan, status, fingerLabels }) {
   const fingers = Array.isArray(data?.fingers) ? data.fingers : []
   const points = Array.isArray(data?.keypoints) ? data.keypoints.filter(validPoint) : []
   return <section className="panel analysis">
-    <div className="section-title"><h2>AI 분석</h2><span className="tag">{scan?.mock ? 'MOCK 데이터' : status}</span></div>
+    <div className="section-title"><h2>AI 분석</h2><span className="tag">{status}</span></div>
     <dl className="readouts">
       <div><dt>인식된 동작</dt><dd>{gestures[data?.gesture]?.label ?? data?.gesture ?? '—'}</dd></div>
       <div><dt>손 인식 여부</dt><dd>{data ? (data.detected ? '탐지됨' : '미탐지') : '—'}</dd></div>

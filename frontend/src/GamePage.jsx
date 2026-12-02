@@ -4,7 +4,7 @@ import HandOverlay from './HandOverlay'
 import { modelInfo, predict, requestError } from './api'
 import { gestures, moves, outcome, recognitionError, results, summarize } from './game'
 
-const modes = { battle: '기본 대결', five: '5라운드', practice: '연습', mock: 'Mock 테스트' }
+const modes = { battle: '기본 대결', five: '5라운드', practice: '연습' }
 const statuses = { checking: '연결 확인 중', ready: 'AI 모델 연결됨', missing: '모델 미등록', error: '모델 로드 오류', offline: '서버 연결 끊김' }
 
 function wait(signal) {
@@ -45,7 +45,6 @@ export default function Game() {
   const [count, setCount] = useState(0)
   const [showBox, setShowBox] = useState(true)
   const [showPoints, setShowPoints] = useState(true)
-  const [mockMove, setMockMove] = useState('rock')
   const video = useRef(null)
   const stream = useRef(null)
   const mounted = useRef(false)
@@ -57,8 +56,7 @@ export default function Game() {
   const last = computer ? history.at(-1) : null
   const finished = mode === 'five' && history.length >= 5
   const matchResult = score.win === score.loss ? 'draw' : score.win > score.loss ? 'win' : 'loss'
-  const isMock = mode === 'mock'
-  const canPredict = model.model_status === 'ready' || (isMock && ['ready', 'missing', 'error'].includes(model.model_status))
+  const canPredict = model.model_status === 'ready'
   const locked = Boolean(phase && phase !== 'practice')
 
   useEffect(() => {
@@ -184,8 +182,8 @@ export default function Game() {
       const fit = upload ? 'contain' : 'cover'
       let frame
       if (upload) {
-        if (upload.size > 8 * 1024 * 1024) {
-          setMessage('이미지는 8 MiB 이하여야 합니다.')
+        if (upload.size > 5 * 1024 * 1024) {
+          setMessage('이미지는 5 MiB 이하여야 합니다.')
           return
         }
         let bitmap
@@ -204,14 +202,14 @@ export default function Game() {
         frame = await encodeFrame(current, current.videoWidth, current.videoHeight)
       }
       if (signal.aborted) return
+      if (!frame) throw new Error('capture')
       if (kind !== 'practice') {
         setFrame(frame, mirror, fit)
         setScan(null)
       }
-      const source = frame || { width: 640, height: 480 }
-      const data = await predict(frame?.file, { mock: isMock, move: mockMove }, signal)
+      const data = await predict(frame.file, signal)
       if (signal.aborted) return
-      setScan({ data, source: { width: source.width, height: source.height }, mirror, fit, mock: isMock })
+      setScan({ data, source: { width: frame.width, height: frame.height }, mirror, fit })
       const error = recognitionError(data, model.confidence_threshold)
       if (error) {
         setMessage(error)
@@ -237,8 +235,7 @@ export default function Game() {
 
   const feedback = message || (finished ? '5라운드 종료 · 최종 ' + results[matchResult] :
     last ? results[last.result] + ' · ' + gestures[last.player].label + ' vs ' + gestures[last.computer].label :
-    isMock ? 'MOCK · 선택한 동작을 테스트 데이터로 사용합니다.' :
-    !canPredict ? 'AI 모델 연결 상태를 확인하거나 Mock 테스트를 시작하세요.' :
+    !canPredict ? 'AI 모델 연결 상태를 확인하세요.' :
     mode === 'practice' ? '카메라를 켜면 손동작을 주기적으로 분석합니다.' :
     '카운트다운이 끝날 때 손동작을 보여주세요.')
 
@@ -273,8 +270,8 @@ export default function Game() {
             {preview && <img src={preview.url} className={'media ' + (preview.mirror ? 'mirrored' : '')}
               style={{ objectFit: preview.fit }} alt="분석한 이미지" />}
             {!preview && camera !== 'on' && <div className="placeholder">
-              <span className="large-icon" aria-hidden="true">{scan?.mock && gestures[scan.data.gesture]?.icon || '⌖'}</span>
-              <span>{isMock ? '카메라 없이 Mock 대결 가능' : '카메라를 켜거나 이미지를 업로드하세요'}</span>
+              <span className="large-icon" aria-hidden="true">⌖</span>
+              <span>카메라를 켜거나 이미지를 업로드하세요</span>
             </div>}
             <HandOverlay data={scan?.data} source={scan?.source} mirror={scan?.mirror} fit={scan?.fit} showBox={showBox} showPoints={showPoints} />
             {count > 0 && <strong aria-live="assertive" className="count" key={count}>{count}</strong>}
@@ -293,7 +290,7 @@ export default function Game() {
       <section className="panel controls" aria-label="게임 조작">
         <div className="buttons">
           <button disabled={locked || camera === 'opening'} onClick={toggleCamera}>{camera === 'opening' ? '카메라 연결 중' : camera === 'on' ? '카메라 끄기' : '카메라 켜기'}</button>
-          {mode !== 'practice' && <button className="primary" disabled={!!phase || !canPredict || (!isMock && camera !== 'on') || finished}
+          {mode !== 'practice' && <button className="primary" disabled={!!phase || !canPredict || camera !== 'on' || finished}
             onClick={() => run('round')}>{count ? '카운트다운 중' : phase === 'round' ? '분석 중' : history.length && !finished ? '다음 라운드' : '게임 시작'}</button>}
           <label className={'button upload ' + ((!canPredict || !!phase) ? 'disabled' : '')}>이미지 업로드
             <input type="file" accept="image/*" disabled={!canPredict || !!phase} onChange={event => {
@@ -307,16 +304,13 @@ export default function Game() {
         <div className="options">
           <label><input type="checkbox" checked={showBox} onChange={event => setShowBox(event.target.checked)} /> 탐지 영역</label>
           <label><input type="checkbox" checked={showPoints} onChange={event => setShowPoints(event.target.checked)} /> 손 관절</label>
-          {isMock && <label>Mock 동작 <select value={mockMove} disabled={locked} onChange={event => setMockMove(event.target.value)}>
-            {moves.map(id => <option key={id} value={id}>{gestures[id].label}</option>)}<option value="none">미탐지</option>
-          </select></label>}
         </div>
         <div className={'feedback ' + (!message && last ? (finished ? matchResult : last.result) : '')}
           aria-live="polite" key={last && !message ? history.length : 'notice'}>{feedback}</div>
       </section>
 
       <div className="lower">
-        <Analysis scan={scan} status={status} fingerLabels={scan?.mock ? model.mock_finger_labels : model.finger_labels} />
+        <Analysis scan={scan} status={status} fingerLabels={model.finger_labels} />
         <section className="panel history">
           <div className="section-title"><h2>라운드 기록</h2><span className="tag">{history.length}경기</span></div>
           {!history.length ? <p className="empty">첫 대결을 시작하면 기록이 표시됩니다.</p> :

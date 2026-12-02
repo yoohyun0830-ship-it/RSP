@@ -8,14 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from ultralytics import YOLO
 from threading import Lock
 
-from handpoint import classify_gesture
+from .handpoint import classify_gesture
 
 app = FastAPI()
 
 # CORSMiddleware : 프론트-API 서버 다르면 사용
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"], #프론트 주소
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=True,
     allow_methods=["*"], # HTTP 메소드 모두허용
     allow_headers=["*"], # 커스텀헤더
@@ -23,18 +23,28 @@ app.add_middleware(
 
 # 전이학습 모델 로드
 BASE_DIR = Path(__file__).resolve().parent
-
-model = YOLO(
-    str(BASE_DIR / "models" / "best.onnx"),
-    task = "pose"
-)
+MODEL_PATH = BASE_DIR / "models" / "best.onnx"
+CONFIDENCE_THRESHOLD = 0.5
+FINGER_LABELS = ["엄지", "검지", "중지", "약지", "새끼손가락"]
+model = YOLO(str(MODEL_PATH), task="pose") if MODEL_PATH.is_file() else None
 
 # 모델 락
 model_lock = Lock()
 
 
+@app.get("/api/model/info")
+def model_info():
+    return {
+        "model_status": "ready" if model is not None else "missing",
+        "confidence_threshold": CONFIDENCE_THRESHOLD,
+        "finger_labels": FINGER_LABELS,
+    }
+
+
 @app.post("/api/gesture")
 def detect_gesture(file: UploadFile = File(...)):
+    if model is None:
+        raise HTTPException(503, "ONNX 모델 파일이 없습니다.")
 
     # 이미지 사이즈 확인
     max_bytes = 5 * 1024 * 1024
@@ -50,7 +60,7 @@ def detect_gesture(file: UploadFile = File(...)):
     image = cv2.imdecode(
         np.frombuffer(contents, np.uint8),
         cv2.IMREAD_COLOR # 컬러(RGB)
-    )
+    ) if contents else None
 
     if image is None:
         raise HTTPException(400, "Invalid image")
@@ -60,7 +70,7 @@ def detect_gesture(file: UploadFile = File(...)):
     with model_lock:
         result = model.predict(
             image,
-            conf=0.5,
+            conf=CONFIDENCE_THRESHOLD,
             imgsz=640,
             verbose=False
         )[0]

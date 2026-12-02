@@ -3,8 +3,8 @@ import numpy as np
 # 손목 0번
 # 손가락 끝 엄지부터 4, 8, 12, 16, 20번
 
-# 펴진 손가락의 개수로 판정(가위-2, 바위-0, 보-5)
-# 손가락 관절각도 '150도'이상 + 손끝이 손가락가운데 관절보다 손목에서 멀면 펴진것
+# 손가락 조합으로 가위·바위·보 판정
+# 엄지를 제외한 손가락은 두 관절이 140도를 넘고 손끝이 손목에서 더 멀면 펴진 것으로 판단
 
 # 세관절 사이 b기준으로 각도 계산(x,y 좌표)
 # 관절포인트가 4개이면 각도를 두번잼.
@@ -59,22 +59,24 @@ def classify_gesture(keypoints): # 관절포인트의 좌표 배열
         (17, 18, 19, 20)
     ]:
         extended = (
-            angle(p[mcp], p[pip], p[dip]) > 150
-            and angle(p[pip], p[dip], p[tip]) > 150
+            angle(p[mcp], p[pip], p[dip]) > 140
+            and angle(p[pip], p[dip], p[tip]) > 140
             and distance(p[tip], p[0])
                 > distance(p[pip], p[0])
         )
 
         fingers.append(bool(extended))
 
-    # 엄지, 검지, 중지, 약지, 소지 순서
-    if fingers == [False, False, False, False, False]:
+    thumb, index, middle, ring, pinky = fingers
+    if not any(fingers):
         gesture = "rock"
 
-    elif (fingers == [False, True, True, False, False]) | (fingers==[True, True, False, False, False]):
+    # 검지·중지 가위는 엄지가 벌어져도 허용하고, 엄지·검지 가위도 인정
+    elif index and (middle or thumb) and not (ring or pinky):
         gesture = "scissors"
 
-    elif fingers == [True, True, True, True, True]:
+    # 보를 낼 때 엄지가 손바닥 쪽에 붙어 있을 수 있음
+    elif index and middle and ring and pinky:
         gesture = "paper"
 
     else:
